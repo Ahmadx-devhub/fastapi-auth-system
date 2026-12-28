@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta, datetime, timezone
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,7 +17,10 @@ router = APIRouter(
     tags=['auth']
 )
 
-SECRET_KEY = '197b2c37c391bed93fe80344fe73b806947a65e36206e05a1a23c2fa12702fe3'
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("Set SECRET_KEY to a fresh random secret of at least 32 characters")
+
 ALGORITHM = 'HS256'
 
 bcrypt_context = CryptContext(schemes=['bcrypt'], deprecated='auto')
@@ -29,7 +33,6 @@ class CreateUserRequest(BaseModel):
     first_name: str
     last_name: str
     password: str
-    role: str
     phone_number: str
 
 
@@ -64,7 +67,7 @@ def render_register_page(request: Request):
 ### Endpoints ###
 def authenticate_user(username: str, password: str, db):
     user = db.query(Users).filter(Users.username == username).first()
-    if not user:
+    if not user or not user.is_active:
         return False
     if not bcrypt_context.verify(password, user.hashed_password):
         return False
@@ -101,7 +104,7 @@ async def create_user(db: db_dependency,
         username=create_user_request.username,
         first_name=create_user_request.first_name,
         last_name=create_user_request.last_name,
-        role=create_user_request.role,
+        role="user",
         hashed_password=bcrypt_context.hash(create_user_request.password),
         is_active=True,
         phone_number=create_user_request.phone_number
@@ -121,10 +124,3 @@ async def login_for_access_token(form_data: Annotated[OAuth2PasswordRequestForm,
     token = create_access_token(user.username, user.id, user.role, timedelta(minutes=20))
 
     return {'access_token': token, 'token_type': 'bearer'}
-
-
-
-
-
-
-
